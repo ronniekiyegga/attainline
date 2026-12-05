@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { describeDatabaseError } from "../src/database-errors.js";
 import { requireLocalTestDatabase } from "./support/test-database.js";
 
 requireLocalTestDatabase();
@@ -41,6 +42,31 @@ test("calendar events and notification reads remain inside organisation and year
     await markNotificationRead(organisationA, membershipA, "assessment:2026:coverage:75");
     assert.deepEqual([...await listReadKeys(organisationA, membershipA)], ["assessment:2026:coverage:75"]);
     assert.deepEqual([...await listReadKeys(organisationB, membershipB)], []);
+
+    function isForeignKeyViolation(error: unknown) {
+      const failure = describeDatabaseError(error);
+      assert.equal(failure.errorCode, "P2003");
+      assert.equal(failure.sqlState, "23503");
+      return true;
+    }
+
+    await assert.rejects(database.calendarEvent.create({
+      data: {
+        organisationId: organisationA,
+        createdByMembershipId: membershipB,
+        title: "Synthetic mismatched event",
+        startsAt: from,
+        endsAt: to,
+      },
+    }), isForeignKeyViolation);
+
+    await assert.rejects(database.notificationRead.create({
+      data: {
+        organisationId: organisationA,
+        membershipId: membershipB,
+        notificationKey: "synthetic:mismatched",
+      },
+    }), isForeignKeyViolation);
   } finally {
     await database.notificationRead.deleteMany({ where: { organisationId: { in: [organisationA, organisationB] } } });
     await database.calendarEvent.deleteMany({ where: { organisationId: { in: [organisationA, organisationB] } } });
