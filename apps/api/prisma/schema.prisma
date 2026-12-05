@@ -105,6 +105,7 @@ model OrganisationMembership {
 
   @@unique([userId, organisationId])
   @@unique([userId, id])
+  @@unique([organisationId, id])
   @@index([organisationId])
   @@map("organisation_memberships")
 }
@@ -192,7 +193,7 @@ model CalendarEvent {
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organisation Organisation           @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  createdBy    OrganisationMembership @relation(fields: [createdByMembershipId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy    OrganisationMembership @relation(fields: [organisationId, createdByMembershipId], references: [organisationId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([organisationId, startsAt, id])
   @@index([createdByMembershipId])
@@ -206,7 +207,7 @@ model NotificationRead {
   readAt          DateTime @default(now()) @map("read_at") @db.Timestamptz(3)
 
   organisation Organisation           @relation(fields: [organisationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  membership   OrganisationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  membership   OrganisationMembership @relation(fields: [organisationId, membershipId], references: [organisationId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([membershipId, notificationKey])
   @@index([organisationId, membershipId])
