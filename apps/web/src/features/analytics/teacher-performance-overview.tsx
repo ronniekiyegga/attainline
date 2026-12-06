@@ -50,8 +50,13 @@ function AddEventDialog({ visibleYearGroups, selectedDate, onSaved }: { visibleY
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string>();
-  const start = new Date(selectedDate);
-  start.setHours(15, 30, 0, 0);
+  const start = new Date(
+    selectedDate.getUTCFullYear(),
+    selectedDate.getUTCMonth(),
+    selectedDate.getUTCDate(),
+    15,
+    30,
+  );
   const end = new Date(start.getTime() + 45 * 60_000);
 
   return (
@@ -90,34 +95,42 @@ function AddEventDialog({ visibleYearGroups, selectedDate, onSaved }: { visibleY
   );
 }
 
-export function TeacherPerformanceOverview({ overview, initialEvents, visibleYearGroups }: { overview: AnalyticsOverview; initialEvents: CalendarEvent[]; visibleYearGroups: number[] | null }) {
+export function TeacherPerformanceOverview({ overview, initialEvents, visibleYearGroups }: { overview: AnalyticsOverview; initialEvents: CalendarEvent[] | null; visibleYearGroups: number[] | null }) {
   const initialMonth = new Date(Date.UTC(overview.academicYearStart, 9, 1));
   const [month, setMonth] = useState(initialMonth);
   const currentMonth = useRef(month);
   const latestRequest = useRef(0);
   const [selectedDay, setSelectedDay] = useState(25);
-  const [snapshot, setSnapshot] = useState<{ month: number; events: CalendarEvent[] }>();
+  const [snapshot, setSnapshot] = useState<{ month: number; events: CalendarEvent[] | null }>();
   const [message, setMessage] = useState<string>();
   const [pending, startTransition] = useTransition();
   const days = useMemo(() => calendarDays(month), [month]);
   const selectedDate = new Date(month); selectedDate.setUTCDate(selectedDay);
   const events = snapshot?.month === month.getTime()
     ? snapshot.events
-    : month.getTime() === initialMonth.getTime() ? initialEvents : [];
-  const visibleEvents = events.filter((event) => new Date(event.startsAt).getUTCMonth() === month.getUTCMonth() && new Date(event.startsAt).getUTCFullYear() === month.getUTCFullYear());
+    : month.getTime() === initialMonth.getTime() ? initialEvents : undefined;
+  const nextEvent = events?.[0];
+  const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(month);
 
   async function refresh() {
     const requestedMonth = currentMonth.current;
     const request = ++latestRequest.current;
     const range = monthRange(requestedMonth);
-    const result = await listCalendarEventsAction(range.from.toISOString(), range.to.toISOString());
+    const refreshedEvents = await listCalendarEventsAction(range.from.toISOString(), range.to.toISOString());
     if (request !== latestRequest.current) return;
-    if (result) {
-      setSnapshot({ month: requestedMonth.getTime(), events: result.items });
-      setMessage(undefined);
-    } else {
-      setMessage("Calendar events could not be loaded.");
-    }
+    setSnapshot({ month: requestedMonth.getTime(), events: refreshedEvents });
+  }
+
+  function removeEvent(eventId: string) {
+    setMessage(undefined);
+    startTransition(async () => {
+      const result = await deleteCalendarEventAction(eventId);
+      if (result.status === "success") {
+        await refresh();
+      } else {
+        setMessage(result.message);
+      }
+    });
   }
 
   function navigate(offset: number) {
@@ -130,17 +143,35 @@ export function TeacherPerformanceOverview({ overview, initialEvents, visibleYea
 
   return (
     <section className="flex min-h-[650px] w-full flex-col bg-[#fcfcfc]" aria-labelledby="teacher-performance-title">
-      <div className="mb-1 flex items-center justify-between border-b-2 border-[#f2f3f7cd] px-4 py-2"><h2 id="teacher-performance-title" className="text-xs font-semibold text-gray-900">PERFORMANCE OVERVIEW</h2><AddEventDialog visibleYearGroups={visibleYearGroups} selectedDate={selectedDate} onSaved={() => refresh()} /></div>
+      <div className="mb-1 flex items-center justify-between border-b-2 border-[#f2f3f7cd] px-4 py-2"><h2 id="teacher-performance-title" className="text-xs font-semibold text-gray-900">PERFORMANCE OVERVIEW</h2><AddEventDialog visibleYearGroups={visibleYearGroups} selectedDate={selectedDate} onSaved={refresh} /></div>
       <div className="grid min-h-[350px] gap-6 px-4 py-4 md:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="min-w-0"><h3 className="text-base font-bold text-gray-900">Your Next Meeting</h3><p className="mt-2 max-w-md text-xs leading-5 text-gray-500">Your school calendar and assessment review schedule.</p><p className="mt-5 text-[10px] font-semibold uppercase tracking-wide text-[#600bea]">Upcoming events</p><div className="mt-3 space-y-3">{visibleEvents.length ? visibleEvents.slice(0, 3).map((event) => <EventCard key={event.id} event={event} pending={pending} onRemove={() => startTransition(async () => { const result = await deleteCalendarEventAction(event.id); if (result.status === "success") await refresh(); else setMessage(result.message); })} />) : <div className="rounded-2xl border border-dashed border-[#ded9ee] bg-white px-4 py-8 text-center"><CalendarDays aria-hidden className="mx-auto size-5 text-[#600bea]" /><p className="mt-2 text-xs font-semibold text-gray-800">No events this month</p><p className="mt-1 text-[10px] text-gray-500">Choose a date and add the first event.</p></div>}{message ? <p role="alert" className="text-xs text-red-700">{message}</p> : null}</div></div>
+        <div className="min-w-0">
+          <h3 className="text-base font-bold text-gray-900">Your Next Meeting</h3>
+          <p className="mt-2 max-w-md text-xs leading-5 text-gray-500">Your school calendar and assessment review schedule.</p>
+          <p className="mt-5 text-[10px] font-semibold uppercase tracking-wide text-[#600bea]">Upcoming events</p>
+          <div className="mt-3 space-y-3">
+            {events === null ? (
+              <p role="alert" className="text-xs text-red-700">Calendar events could not be loaded.</p>
+            ) : events === undefined ? (
+              <p role="status" className="text-xs text-gray-500">Loading calendar events…</p>
+            ) : events.length ? (
+              events.slice(0, 3).map((event) => (
+                <EventCard key={event.id} event={event} pending={pending} onRemove={() => removeEvent(event.id)} />
+              ))
+            ) : (
+              <div className="rounded-2xl border border-dashed border-[#ded9ee] bg-white px-4 py-8 text-center"><CalendarDays aria-hidden className="mx-auto size-5 text-[#600bea]" /><p className="mt-2 text-xs font-semibold text-gray-800">No events this month</p><p className="mt-1 text-[10px] text-gray-500">Choose a date and add the first event.</p></div>
+            )}
+            {message ? <p role="alert" className="text-xs text-red-700">{message}</p> : null}
+          </div>
+        </div>
         <div className="relative rounded-[0.69656rem] bg-white px-3 py-3 shadow-[7.06px_17.65px_28.24px_7.06px_rgba(219,220,230,0.20)]" aria-busy={pending}>
-          <div className="flex items-center justify-between"><button type="button" onClick={() => navigate(-1)} aria-label="Previous month" className="flex size-8 items-center justify-center rounded-full hover:bg-gray-50"><ChevronLeft aria-hidden className="size-4" /></button><p className="text-xs font-semibold text-gray-900">{new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(month)}</p><button type="button" onClick={() => navigate(1)} aria-label="Next month" className="flex size-8 items-center justify-center rounded-full hover:bg-gray-50"><ChevronRight aria-hidden className="size-4" /></button></div>
+          <div className="flex items-center justify-between"><button type="button" onClick={() => navigate(-1)} aria-label="Previous month" className="flex size-8 items-center justify-center rounded-full hover:bg-gray-50"><ChevronLeft aria-hidden className="size-4" /></button><p className="text-xs font-semibold text-gray-900">{monthLabel}</p><button type="button" onClick={() => navigate(1)} aria-label="Next month" className="flex size-8 items-center justify-center rounded-full hover:bg-gray-50"><ChevronRight aria-hidden className="size-4" /></button></div>
           <div className="mt-3 grid grid-cols-7 text-center text-[9px] font-semibold text-gray-500">{["MON","TUE","WED","THU","FRI","SAT","SUN"].map((day) => <span key={day}>{day}</span>)}</div>
-          <div className="mt-2 grid grid-cols-7 gap-y-1 text-center text-[11px]">{days.map(({ day, muted }, index) => <button key={`${day}-${index}`} type="button" disabled={muted} onClick={() => setSelectedDay(day)} aria-label={muted ? undefined : `${day} ${new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(month)}`} className={`mx-auto flex size-8 items-center justify-center rounded-full ${muted ? "text-gray-300" : "font-medium text-gray-700 hover:bg-violet-50"} ${day === selectedDay && !muted ? "border border-sky-300 text-[#600bea] shadow-sm" : ""}`}>{day}</button>)}</div>
-          <div className="mt-3 rounded-xl border border-[#e8e4f4] bg-[#fbfaff] p-3 text-[9px] text-[#7c82a1]"><p className="font-semibold text-[#23223c]">{visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"} in this month</p><p className="mt-1 leading-4">Calendar entries are saved to the active school and restricted by role scope.</p></div>
+          <div className="mt-2 grid grid-cols-7 gap-y-1 text-center text-[11px]">{days.map(({ day, muted }, index) => <button key={`${day}-${index}`} type="button" disabled={muted} onClick={() => setSelectedDay(day)} aria-label={muted ? undefined : `${day} ${monthLabel}`} className={`mx-auto flex size-8 items-center justify-center rounded-full ${muted ? "text-gray-300" : "font-medium text-gray-700 hover:bg-violet-50"} ${day === selectedDay && !muted ? "border border-sky-300 text-[#600bea] shadow-sm" : ""}`}>{day}</button>)}</div>
+          <div className="mt-3 rounded-xl border border-[#e8e4f4] bg-[#fbfaff] p-3 text-[9px] text-[#7c82a1]"><p className="font-semibold text-[#23223c]">{events ? `${events.length} event${events.length === 1 ? "" : "s"} in this month` : events === null ? "Calendar unavailable" : "Loading events…"}</p><p className="mt-1 leading-4">Calendar entries are saved to the active school and restricted by role scope.</p></div>
         </div>
       </div>
-      <div className="mt-4 border-t border-[#f2f3f7] bg-white px-5 py-5"><h3 className="text-xs font-medium text-gray-700">Schedule</h3>{visibleEvents[0] ? <div className="relative mt-3 py-3 pl-5"><span className="absolute inset-y-0 left-0 w-[1.6px] bg-[linear-gradient(87deg,#9cecfb,#0a40ff)]" /><p className="text-[10px] text-gray-400">{new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(visibleEvents[0].startsAt))}</p><p className="mt-1 text-xs font-semibold text-gray-800">{visibleEvents[0].title}</p><span className="mt-2 inline-flex rounded-full bg-teal-50 px-2 py-1 text-[10px] font-semibold text-teal-600">Scheduled</span></div> : <p className="mt-3 text-xs text-gray-500">No scheduled events for this month.</p>}</div>
+      <div className="mt-4 border-t border-[#f2f3f7] bg-white px-5 py-5"><h3 className="text-xs font-medium text-gray-700">Schedule</h3>{nextEvent ? <div className="relative mt-3 py-3 pl-5"><span className="absolute inset-y-0 left-0 w-[1.6px] bg-[linear-gradient(87deg,#9cecfb,#0a40ff)]" /><p className="text-[10px] text-gray-400">{new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(nextEvent.startsAt))}</p><p className="mt-1 text-xs font-semibold text-gray-800">{nextEvent.title}</p><span className="mt-2 inline-flex rounded-full bg-teal-50 px-2 py-1 text-[10px] font-semibold text-teal-600">Scheduled</span></div> : events?.length === 0 ? <p className="mt-3 text-xs text-gray-500">No scheduled events for this month.</p> : null}</div>
     </section>
   );
 }

@@ -31,6 +31,8 @@ const scenarios = [
   "analytics-unavailable",
   "teacher-dashboard",
   "teacher-dashboard-failed-writes",
+  "teacher-dashboard-calendar-unavailable",
+  "teacher-dashboard-calendar-boundary",
   "readiness-slow",
 ] as const;
 type Scenario = (typeof scenarios)[number];
@@ -71,6 +73,17 @@ const initialCalendarEvents = [{
   createdByMembershipId: "7e3a1f71-2222-4222-8222-000000000001",
 }];
 let calendarEvents = [...initialCalendarEvents];
+const boundaryCalendarEvents = [
+  ["Overlapping month boundary", "2026-09-30T23:30:00.000Z", "2026-10-01T00:30:00.000Z"],
+  ["Ends at October midnight", "2026-09-30T23:00:00.000Z", "2026-10-01T00:00:00.000Z"],
+  ["Starts at November midnight", "2026-11-01T00:00:00.000Z", "2026-11-01T01:00:00.000Z"],
+].map(([title, startsAt, endsAt], index) => ({
+  ...initialCalendarEvents[0],
+  id: `7e3a1f71-1111-4111-8111-00000000001${index}`,
+  title,
+  startsAt,
+  endsAt,
+}));
 
 const academicYearStarts = [2026, 2025];
 
@@ -482,7 +495,7 @@ createServer((request, response) => {
     revokedTokens.clear();
     readNotifications.clear();
     calendarRequests = [];
-    calendarEvents = [...initialCalendarEvents];
+    calendarEvents = [...(scenario === "teacher-dashboard-calendar-boundary" ? boundaryCalendarEvents : initialCalendarEvents)];
     response.writeHead(204).end();
   } else if (request.method === "GET" && first === "__requests") {
     sendJson(response, 200, received);
@@ -499,8 +512,16 @@ createServer((request, response) => {
   } else if (request.method === "GET" && first === "calendar" && !sessionOrganisation(request)) {
     sendJson(response, 401, { error: "Authentication required" });
   } else if (request.method === "GET" && first === "calendar") {
-    calendarRequests.push(url.searchParams.get("from") ?? "");
-    sendJson(response, 200, { items: calendarEvents });
+    const from = url.searchParams.get("from") ?? "";
+    const to = url.searchParams.get("to") ?? "";
+    calendarRequests.push(from);
+    if (scenario === "teacher-dashboard-calendar-unavailable" && from.startsWith("2026-10")) {
+      sendJson(response, 503, { error: "Calendar unavailable" });
+    } else {
+      sendJson(response, 200, {
+        items: calendarEvents.filter((event) => event.startsAt < to && event.endsAt > from),
+      });
+    }
   } else if (request.method === "GET" && first === "notifications" && !sessionOrganisation(request)) {
     sendJson(response, 401, { error: "Authentication required" });
   } else if (request.method === "GET" && first === "notifications") {

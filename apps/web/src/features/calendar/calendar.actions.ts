@@ -2,10 +2,10 @@
 
 import { readSessionToken } from "@/features/auth/session";
 import { requestApi } from "@/server/attainline-api";
+import { getCalendarEvents } from "./calendar.api";
 import {
   calendarEventInputSchema,
   calendarEventSchema,
-  calendarEventsSchema,
   type CalendarEventInput,
 } from "./calendar.schema";
 
@@ -20,14 +20,7 @@ async function token() {
 }
 
 export async function listCalendarEventsAction(from: string, to: string) {
-  const result = await requestApi({
-    path: "calendar",
-    query: { from, to },
-    sessionToken: await token(),
-    schema: calendarEventsSchema,
-    expectedStatuses: [400],
-  });
-  return result.status === "success" ? result.data : null;
+  return getCalendarEvents(from, to);
 }
 
 export async function createCalendarEventAction(input: CalendarEventInput): Promise<CalendarActionResult> {
