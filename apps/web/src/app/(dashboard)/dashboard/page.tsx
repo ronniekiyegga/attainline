@@ -70,7 +70,7 @@ async function DashboardContent({ searchParams }: { searchParams: DashboardSearc
           ? <NoAnalyticsCohort />
           : session.session.role === "HEADTEACHER"
             ? <LeadershipOverview overview={overview.data} />
-            : <DashboardOverview overview={overview.data} calendarEvents={calendarEvents} visibleYearGroups={session.session.yearGroups} notifications={notifications} />
+            : <DashboardOverview key={`${session.session.organisation.id}:${resolved.year}`} overview={overview.data} calendarEvents={calendarEvents} visibleYearGroups={session.session.yearGroups} notifications={notifications} />
         : <AnalyticsUnavailable />}
     </InstitutionalDashboardShell>
   );

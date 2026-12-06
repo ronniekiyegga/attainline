@@ -2,8 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus, Trash2, X } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import type { CalendarEvent } from "@/features/calendar/calendar.schema";
 import { createCalendarEventAction, deleteCalendarEventAction, listCalendarEventsAction } from "@/features/calendar/calendar.actions";
 import type { AnalyticsOverview } from "./analytics.schema";
@@ -94,26 +93,39 @@ function AddEventDialog({ visibleYearGroups, selectedDate, onSaved }: { visibleY
 export function TeacherPerformanceOverview({ overview, initialEvents, visibleYearGroups }: { overview: AnalyticsOverview; initialEvents: CalendarEvent[]; visibleYearGroups: number[] | null }) {
   const initialMonth = new Date(Date.UTC(overview.academicYearStart, 9, 1));
   const [month, setMonth] = useState(initialMonth);
+  const currentMonth = useRef(month);
+  const latestRequest = useRef(0);
   const [selectedDay, setSelectedDay] = useState(25);
-  const [events, setEvents] = useState(initialEvents);
+  const [snapshot, setSnapshot] = useState<{ month: number; events: CalendarEvent[] }>();
   const [message, setMessage] = useState<string>();
   const [pending, startTransition] = useTransition();
-  const router = useRouter();
   const days = useMemo(() => calendarDays(month), [month]);
   const selectedDate = new Date(month); selectedDate.setUTCDate(selectedDay);
+  const events = snapshot?.month === month.getTime()
+    ? snapshot.events
+    : month.getTime() === initialMonth.getTime() ? initialEvents : [];
   const visibleEvents = events.filter((event) => new Date(event.startsAt).getUTCMonth() === month.getUTCMonth() && new Date(event.startsAt).getUTCFullYear() === month.getUTCFullYear());
 
-  async function refresh(nextMonth = month) {
-    const range = monthRange(nextMonth);
+  async function refresh() {
+    const requestedMonth = currentMonth.current;
+    const request = ++latestRequest.current;
+    const range = monthRange(requestedMonth);
     const result = await listCalendarEventsAction(range.from.toISOString(), range.to.toISOString());
-    if (result) { setEvents(result.items); setMessage(undefined); router.refresh(); }
-    else setMessage("Calendar events could not be loaded.");
+    if (request !== latestRequest.current) return;
+    if (result) {
+      setSnapshot({ month: requestedMonth.getTime(), events: result.items });
+      setMessage(undefined);
+    } else {
+      setMessage("Calendar events could not be loaded.");
+    }
   }
 
   function navigate(offset: number) {
-    const next = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + offset, 1));
+    const previous = currentMonth.current;
+    const next = new Date(Date.UTC(previous.getUTCFullYear(), previous.getUTCMonth() + offset, 1));
+    currentMonth.current = next;
     setMonth(next); setSelectedDay(1); setMessage(undefined);
-    startTransition(() => refresh(next));
+    startTransition(refresh);
   }
 
   return (

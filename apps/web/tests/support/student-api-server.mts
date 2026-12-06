@@ -30,6 +30,7 @@ const scenarios = [
   "assessments-unavailable",
   "analytics-unavailable",
   "teacher-dashboard",
+  "teacher-dashboard-failed-writes",
   "readiness-slow",
 ] as const;
 type Scenario = (typeof scenarios)[number];
@@ -59,7 +60,8 @@ let authRequests: {
 let issuedTokens = 0;
 const revokedTokens = new Set<string>();
 const readNotifications = new Set<string>();
-let calendarEvents = [{
+let calendarRequests: string[] = [];
+const initialCalendarEvents = [{
   id: "7e3a1f71-1111-4111-8111-000000000001",
   title: "Synthetic Year 7 assessment review",
   description: "Invented calendar fixture",
@@ -68,6 +70,7 @@ let calendarEvents = [{
   yearGroup: 7,
   createdByMembershipId: "7e3a1f71-2222-4222-8222-000000000001",
 }];
+let calendarEvents = [...initialCalendarEvents];
 
 const academicYearStarts = [2026, 2025];
 
@@ -332,12 +335,20 @@ async function mutationResponse(request: IncomingMessage, response: ServerRespon
     return;
   }
   if (first === "notifications" && request.method === "PUT") {
+    if (scenario === "teacher-dashboard-failed-writes") {
+      sendJson(response, 503, { error: "Notifications unavailable" }, 350);
+      return;
+    }
     const body = await readBody(request) as { notificationKey?: string } | undefined;
     if (body?.notificationKey) readNotifications.add(body.notificationKey);
     response.writeHead(204).end();
     return;
   }
   if (first === "calendar" && request.method === "POST") {
+    if (scenario === "teacher-dashboard-failed-writes") {
+      sendJson(response, 503, { error: "Calendar unavailable" });
+      return;
+    }
     const body = await readBody(request) as Record<string, unknown>;
     const created = { ...body, id: "7e3a1f71-3333-4333-8333-000000000001", description: body.description || null, yearGroup: body.yearGroup || null, createdByMembershipId: "7e3a1f71-2222-4222-8222-000000000001" };
     calendarEvents.push(created as typeof calendarEvents[number]);
@@ -425,8 +436,8 @@ async function authResponse(request: IncomingMessage, response: ServerResponse, 
     sendJson(response, 200, {
       user: { email: auth.email, displayName: "Morgan Vale" },
       organisation: { id: organisation.id, name: organisation.name },
-      role: scenario === "teacher-dashboard" ? "TEACHER" : "HEADTEACHER",
-      yearGroups: scenario === "teacher-dashboard" ? [7, 8] : null,
+      role: scenario.startsWith("teacher-dashboard") ? "TEACHER" : "HEADTEACHER",
+      yearGroups: scenario.startsWith("teacher-dashboard") ? [7, 8] : null,
       organisations: [auth.academy, auth.college].map(({ id, name }) => ({ id, name })),
     });
   } else if (request.method === "DELETE" && path === "/auth/session") {
@@ -470,12 +481,15 @@ createServer((request, response) => {
     authRequests = [];
     revokedTokens.clear();
     readNotifications.clear();
-    calendarEvents = calendarEvents.slice(0, 1);
+    calendarRequests = [];
+    calendarEvents = [...initialCalendarEvents];
     response.writeHead(204).end();
   } else if (request.method === "GET" && first === "__requests") {
     sendJson(response, 200, received);
   } else if (request.method === "GET" && first === "__auth-requests") {
     sendJson(response, 200, authRequests);
+  } else if (request.method === "GET" && first === "__calendar-requests") {
+    sendJson(response, 200, calendarRequests);
   } else if (first === "auth") {
     void authResponse(request, response, url.pathname);
   } else if (request.method === "GET" && first === "analytics" && !sessionOrganisation(request)) {
@@ -485,6 +499,7 @@ createServer((request, response) => {
   } else if (request.method === "GET" && first === "calendar" && !sessionOrganisation(request)) {
     sendJson(response, 401, { error: "Authentication required" });
   } else if (request.method === "GET" && first === "calendar") {
+    calendarRequests.push(url.searchParams.get("from") ?? "");
     sendJson(response, 200, { items: calendarEvents });
   } else if (request.method === "GET" && first === "notifications" && !sessionOrganisation(request)) {
     sendJson(response, 401, { error: "Authentication required" });

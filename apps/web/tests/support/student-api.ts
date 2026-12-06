@@ -40,6 +40,7 @@ type Scenario =
   | "assessments-unavailable"
   | "analytics-unavailable"
   | "teacher-dashboard"
+  | "teacher-dashboard-failed-writes"
   | "readiness-slow";
 
 type ScenarioOptions = {
