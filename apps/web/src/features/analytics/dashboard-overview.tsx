@@ -7,7 +7,7 @@ import { teacherWidgetSeries } from "./teacher-widget-series";
 import type { CalendarEvent } from "@/features/calendar/calendar.schema";
 import type { Notification } from "@/features/notifications/notification.schema";
 
-export function DashboardOverview({ overview, calendarEvents, visibleYearGroups, notifications }: { overview: AnalyticsOverview; calendarEvents: CalendarEvent[]; visibleYearGroups: number[] | null; notifications: Notification[] }) {
+export function DashboardOverview({ overview, calendarEvents, visibleYearGroups, notifications }: { overview: AnalyticsOverview; calendarEvents: CalendarEvent[] | null; visibleYearGroups: number[] | null; notifications: Notification[] }) {
   const average = overview.averageStandardAgeScore;
   const trendSeries = teacherWidgetSeries("trend", overview.onTrackPercentage, 55, "Cohort signal", `${overview.onTrackPercentage}% on track`);
   const baselineSeries = teacherWidgetSeries("baseline", average ?? 0, 100, "Baseline signal", average === null ? "No baseline" : `${average} SAS`);

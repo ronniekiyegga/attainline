@@ -37,11 +37,12 @@ async function DashboardContent({ searchParams }: { searchParams: DashboardSearc
   }
   if (session.status !== "signed-in") return null;
 
+  const isHeadteacher = session.session.role === "HEADTEACHER";
   const calendarFrom = new Date(Date.UTC(resolved.year, 9, 1));
   const calendarTo = new Date(Date.UTC(resolved.year, 10, 1));
   const [overview, calendarEvents, notifications] = await Promise.all([
     getAnalyticsOverview(resolved.year),
-    getCalendarEvents(calendarFrom, calendarTo),
+    isHeadteacher ? null : getCalendarEvents(calendarFrom.toISOString(), calendarTo.toISOString()),
     getNotifications(resolved.year),
   ]);
 
@@ -68,9 +69,9 @@ async function DashboardContent({ searchParams }: { searchParams: DashboardSearc
       {overview.status === "success"
         ? overview.data.cohortSize === 0
           ? <NoAnalyticsCohort />
-          : session.session.role === "HEADTEACHER"
+          : isHeadteacher
             ? <LeadershipOverview overview={overview.data} />
-            : <DashboardOverview overview={overview.data} calendarEvents={calendarEvents} visibleYearGroups={session.session.yearGroups} notifications={notifications} />
+            : <DashboardOverview key={`${session.session.organisation.id}:${resolved.year}`} overview={overview.data} calendarEvents={calendarEvents} visibleYearGroups={session.session.yearGroups} notifications={notifications} />
         : <AnalyticsUnavailable />}
     </InstitutionalDashboardShell>
   );

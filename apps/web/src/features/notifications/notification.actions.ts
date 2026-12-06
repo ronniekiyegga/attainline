@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import { readSessionToken } from "@/features/auth/session";
 import { requestApi } from "@/server/attainline-api";
 
@@ -16,5 +17,7 @@ export async function markNotificationReadAction(key: string) {
     sessionToken: await readSessionToken(),
     schema: z.undefined(),
   });
-  return result.status === "success";
+  if (result.status !== "success") return false;
+  revalidatePath("/dashboard");
+  return true;
 }

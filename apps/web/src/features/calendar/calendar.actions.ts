@@ -1,12 +1,11 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { readSessionToken } from "@/features/auth/session";
 import { requestApi } from "@/server/attainline-api";
+import { getCalendarEvents } from "./calendar.api";
 import {
   calendarEventInputSchema,
   calendarEventSchema,
-  calendarEventsSchema,
   type CalendarEventInput,
 } from "./calendar.schema";
 
@@ -21,14 +20,7 @@ async function token() {
 }
 
 export async function listCalendarEventsAction(from: string, to: string) {
-  const result = await requestApi({
-    path: "calendar",
-    query: { from, to },
-    sessionToken: await token(),
-    schema: calendarEventsSchema,
-    expectedStatuses: [400],
-  });
-  return result.status === "success" ? result.data : null;
+  return getCalendarEvents(from, to);
 }
 
 export async function createCalendarEventAction(input: CalendarEventInput): Promise<CalendarActionResult> {
@@ -45,7 +37,6 @@ export async function createCalendarEventAction(input: CalendarEventInput): Prom
   });
 
   if (result.status === "success") {
-    revalidatePath("/dashboard");
     return { status: "success" };
   }
   if (result.status === "rejected" && result.httpStatus === 400) return { status: "invalid", message: "Check the event date and time." };
@@ -62,7 +53,6 @@ export async function deleteCalendarEventAction(eventId: string): Promise<Calend
     expectedStatuses: [400, 403, 404],
   });
   if (result.status === "success") {
-    revalidatePath("/dashboard");
     return { status: "success" };
   }
   if (result.status === "rejected" && result.httpStatus === 403) return { status: "forbidden", message: "Only the event owner or a headteacher can remove it." };
